@@ -87,6 +87,7 @@ class Options
                 'breadcrumbs' => true,
                 'product'     => true,
                 'webpage'     => true,
+                'article'     => true,
                 'price_valid_months' => 12,
             ),
 

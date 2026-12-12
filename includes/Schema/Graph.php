@@ -6,6 +6,7 @@ use Sightline\SEO\Context;
 use Sightline\SEO\Frontend\Values;
 use Sightline\SEO\Integrations\EDD;
 use Sightline\SEO\Options;
+use Sightline\SEO\Terms;
 use Sightline\SEO\Text;
 
 if (!defined('ABSPATH')) {
@@ -27,6 +28,7 @@ if (!defined('ABSPATH')) {
  *   {url}#webpage           this page
  *   {url}#breadcrumb        this page's trail
  *   {url}#product           this page's product, on a store
+ *   {url}#article           this page's article, on a blog post
  *
  * R9 is enforced at the exit: every string in the graph is plain text, and
  * Text::json() encodes it once. JSON-LD is JSON, not HTML, so an `&amp;`
@@ -111,6 +113,17 @@ class Graph
             $webpage = $this->webpage($context, $values, $page_url, $website ? $website['@id'] : '', isset($graph['breadcrumb']));
             if ($webpage) {
                 $graph['webpage'] = $webpage;
+            }
+
+            $article = $this->article(
+                $context,
+                $values,
+                $page_url,
+                isset($graph['webpage']) ? $graph['webpage'] : null,
+                $organization ? $organization['@id'] : ''
+            );
+            if ($article) {
+                $graph['article'] = $article;
             }
         }
 
@@ -312,6 +325,190 @@ class Graph
          * @param Context $context
          */
         return (array) apply_filters('sightline_webpage_schema', $node, $context);
+    }
+
+    /**
+     * This page's article, on a blog post.
+     *
+     * Only the `post` post type: a page is not an article, and neither is a
+     * download or an attachment. The WebPage node stays what it is and this
+     * node sits beside it as the page's main entity, so an assistant reading
+     * the graph sees "this page is about this article, written by this
+     * person, published by this organization" with dates it can trust.
+     *
+     * @param Context    $context
+     * @param Values     $values
+     * @param string     $url
+     * @param array|null $webpage
+     * @param string     $publisher_id
+     * @return array|null
+     */
+    private function article(Context $context, Values $values, $url, $webpage, $publisher_id)
+    {
+        if (!Options::get('schema/article', true) || !$context->is_singular_of('post')) {
+            return null;
+        }
+
+        $post = get_post($context->object_id);
+        if (!$post || 'post' !== $post->post_type) {
+            return null;
+        }
+
+        $node = array(
+            '@type' => 'BlogPosting',
+            '@id'   => $url . '#article',
+        );
+
+        if (is_array($webpage) && !empty($webpage['@id'])) {
+            $node['isPartOf']         = array('@id' => $webpage['@id']);
+            $node['mainEntityOfPage'] = array('@id' => $webpage['@id']);
+        } else {
+            $node['mainEntityOfPage'] = $url;
+        }
+
+        $headline = Text::plain(get_the_title($post));
+        if ('' === $headline) {
+            $headline = $values->title();
+        }
+        $node['headline'] = $this->headline($headline);
+
+        $description = $values->description();
+        if ('' !== $description) {
+            $node['description'] = $description;
+        }
+
+        $image = $values->image();
+        if ('' !== $image) {
+            $node['image'] = array('@type' => 'ImageObject', 'url' => $image);
+        }
+
+        $node['datePublished'] = get_the_date(DATE_W3C, $post);
+        $node['dateModified']  = get_the_modified_date(DATE_W3C, $post);
+
+        $author = $this->author((int) $post->post_author);
+        if ($author) {
+            $node['author'] = $author;
+        }
+
+        if ('' !== $publisher_id) {
+            $node['publisher'] = array('@id' => $publisher_id);
+        }
+
+        $node['inLanguage'] = is_array($webpage) && !empty($webpage['inLanguage'])
+            ? $webpage['inLanguage']
+            : get_bloginfo('language');
+
+        $category = Terms::primary($post->ID, 'category');
+        if ($category instanceof \WP_Term && 'uncategorized' !== $category->slug) {
+            $section = Text::plain($category->name);
+            if ('' !== $section) {
+                $node['articleSection'] = $section;
+            }
+        }
+
+        $text = Text::from_content($post->post_content);
+        $node['wordCount'] = '' === $text ? 0 : count(preg_split('/\s+/u', $text, -1, PREG_SPLIT_NO_EMPTY));
+
+        /**
+         * Filter the BlogPosting node.
+         *
+         * @param array   $node
+         * @param Context $context
+         */
+        return (array) apply_filters('sightline_article_schema', $node, $context);
+    }
+
+    /**
+     * A headline Google will accept: 110 characters at most, cut on a word
+     * boundary, with no ellipsis -- the headline is a title, not a teaser.
+     *
+     * @param string $text Already plain.
+     * @return string
+     */
+    private function headline($text)
+    {
+        $limit = 110;
+        if (mb_strlen($text) <= $limit) {
+            return $text;
+        }
+
+        $cut   = mb_substr($text, 0, $limit);
+        $space = mb_strrpos($cut, ' ');
+        if (false !== $space && $space > (int) ($limit / 4)) {
+            $cut = mb_substr($cut, 0, $space);
+        }
+
+        return (string) preg_replace('/[\s,.;:\-\x{2013}\x{2014}]+$/u', '', $cut);
+    }
+
+    /**
+     * The article's author as a Person.
+     *
+     * The author archive is linked only where it exists: a site can make
+     * `/author/*` a 404 (the reference store does), and pointing a Person's
+     * `url` at a page that 404s is worse than leaving it out.
+     *
+     * @param int $user_id
+     * @return array|null
+     */
+    private function author($user_id)
+    {
+        if ($user_id <= 0) {
+            return null;
+        }
+
+        $user = get_userdata($user_id);
+        if (!$user) {
+            return null;
+        }
+
+        $name = Text::plain($user->display_name);
+        if ('' === $name) {
+            return null;
+        }
+
+        $person = array(
+            '@type' => 'Person',
+            'name'  => $name,
+        );
+
+        // edd-widgets turns author archives into a 404; that is checked by
+        // its hook rather than by an HTTP request at render time.
+        $reachable = !(function_exists('ul_author_archives_not_found')
+            && false !== has_action('template_redirect', 'ul_author_archives_not_found'));
+        $author_url = $reachable ? (string) get_author_posts_url($user_id) : '';
+
+        /**
+         * Filter the author's `url`. Return '' to leave it out.
+         *
+         * @param string   $author_url
+         * @param \WP_User $user
+         */
+        $author_url = (string) apply_filters('sightline_article_author_url', $author_url, $user);
+        if ('' !== $author_url) {
+            $person['url'] = esc_url_raw($author_url);
+        }
+
+        /**
+         * Filter the author's `sameAs` profiles. Sightline stores none per
+         * user, so this is empty unless something supplies them.
+         *
+         * @param string[] $profiles
+         * @param \WP_User $user
+         */
+        $profiles = array();
+        foreach ((array) apply_filters('sightline_article_author_same_as', array(), $user) as $profile) {
+            $profile = esc_url_raw(trim((string) $profile));
+            if ('' !== $profile) {
+                $profiles[] = $profile;
+            }
+        }
+        $profiles = array_values(array_unique($profiles));
+        if (!empty($profiles)) {
+            $person['sameAs'] = $profiles;
+        }
+
+        return $person;
     }
 
     /**

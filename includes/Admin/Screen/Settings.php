@@ -126,6 +126,7 @@ class Settings
                         <td>
                             <?php
                             $this->checkbox('sightline[schema][webpage]', !empty($s['schema']['webpage']), __('WebPage / CollectionPage node', 'sightline-seo'));
+                            $this->checkbox('sightline[schema][article]', !empty($s['schema']['article']), __('BlogPosting on blog posts, with author and dates', 'sightline-seo'));
                             $this->checkbox('sightline[schema][breadcrumbs]', !empty($s['schema']['breadcrumbs']), __('BreadcrumbList', 'sightline-seo'));
                             $this->checkbox('sightline[schema][product]', !empty($s['schema']['product']), __('Product, with one Offer per price tier', 'sightline-seo'));
                             $this->checkbox('sightline[website][searchbox]', !empty($s['website']['searchbox']), __('Site search action on WebSite', 'sightline-seo'));
@@ -407,6 +408,7 @@ class Settings
 
         $stored['schema'] = array(
             'webpage'             => !empty($input['schema']['webpage']),
+            'article'             => !empty($input['schema']['article']),
             'breadcrumbs'         => !empty($input['schema']['breadcrumbs']),
             'product'             => !empty($input['schema']['product']),
             'price_valid_months'  => max(0, min(60, (int) ($input['schema']['price_valid_months'] ?? 12))),

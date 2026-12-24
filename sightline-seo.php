@@ -3,7 +3,7 @@
  * Plugin Name:       Sightline SEO
  * Plugin URI:        https://github.com/mh-rafi/sightline-wordpress-seo
  * Description:       Titles, descriptions, social cards, structured data, sitemaps and redirects — with correct Product schema for digital-download stores, and a migrator out of Rank Math.
- * Version:           1.0.1
+ * Version:           1.0.2
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Peak Pulse
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SIGHTLINE_VERSION', '1.0.1');
+define('SIGHTLINE_VERSION', '1.0.2');
 define('SIGHTLINE_FILE', __FILE__);
 define('SIGHTLINE_DIR', plugin_dir_path(__FILE__));
 define('SIGHTLINE_URL', plugin_dir_url(__FILE__));

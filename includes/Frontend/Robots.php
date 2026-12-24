@@ -117,7 +117,10 @@ class Robots
 
             case Context::TERM:
                 $defaults = Options::taxonomy_defaults($context->subtype);
-                $rules['noindex']  = !empty($defaults['noindex']);
+                // An archive with nothing on it is a soft 404. Read from
+                // the request itself, so it is indexable again as soon as
+                // something is listed.
+                $rules['noindex']  = !empty($defaults['noindex']) || $this->is_empty_archive();
                 $rules['nofollow'] = !empty($defaults['nofollow']);
                 break;
 
@@ -155,6 +158,20 @@ class Robots
         }
 
         return $rules;
+    }
+
+    /**
+     * Did this request's own query find nothing to list?
+     *
+     * The main query, not $wp_query: a template may have replaced that.
+     *
+     * @return bool
+     */
+    private function is_empty_archive()
+    {
+        global $wp_the_query;
+
+        return $wp_the_query instanceof \WP_Query && 0 === (int) $wp_the_query->post_count;
     }
 
     /**

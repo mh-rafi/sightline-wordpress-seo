@@ -157,7 +157,7 @@ class Query
             if (is_wp_error($link)) {
                 continue;
             }
-            $urls[] = array('loc' => (string) $link, 'lastmod' => '', 'images' => array());
+            $urls[] = array('loc' => (string) $link, 'lastmod' => '', 'images' => array(), 'term_id' => (int) $term_id);
         }
 
         /**
@@ -195,14 +195,21 @@ class Query
             ),
         );
 
-        if ($limit > 0) {
-            $args['number'] = (int) $limit;
-            $args['offset'] = (int) $offset;
-        }
-
         $ids = get_terms($args);
+        $ids = is_wp_error($ids) ? array() : array_map('intval', (array) $ids);
 
-        return is_wp_error($ids) ? array() : array_map('intval', (array) $ids);
+        /**
+         * Filter the terms a taxonomy's sitemap lists.
+         *
+         * Applied before paging, so the index, the page count and the
+         * pages themselves agree.
+         *
+         * @param int[]  $ids
+         * @param string $taxonomy
+         */
+        $ids = array_values(array_map('intval', (array) apply_filters('sightline_sitemap_term_ids', $ids, $taxonomy)));
+
+        return $limit > 0 ? array_slice($ids, (int) $offset, (int) $limit) : $ids;
     }
 
     /**
